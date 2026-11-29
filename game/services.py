@@ -27,6 +27,8 @@ MYOPIC_RANGE = (0, 5)     # veces por jugador que puede dejar miope a alguien
 STEALS_RANGE = (0, 5)     # robos de carta por jugador (0 = no se puede robar)
 MIN_GOLDEN_LEN = 3      # largo de la carta dorada que escribe el jugador
 MAX_GOLDEN_LEN = 140
+PHRASE_MAX = 80        # largo máximo de la frase de duelo
+VERSUS_PITY_STEP = 2   # puntos que sube la chance de duelo por cada ronda elegible sin duelo
 GRACE = timedelta(seconds=20)   # cuánto debe llevar desconectado el host para poder tomarle el rol
 STALE = timedelta(seconds=90)   # sin latidos por este tiempo = se lo considera desconectado
 
@@ -172,8 +174,14 @@ def _start_round(game):
     game.revealed = []
     # Versus: duelos 1 contra 1 (solo si hay cantidad par de jugadores y nadie está por ganar)
     players = list(game.players.order_by("joined_at", "id"))
-    versus = (not blind and _versus_possible(game, players)
-              and random.randrange(100) < game.versus_chance)
+    eligible = not blind and _versus_possible(game, players)
+    # La chance sube un poco por cada ronda elegible en la que no tocó duelo, así no pasan partidas enteras sin uno
+    chance = min(100, game.versus_chance + VERSUS_PITY_STEP * game.versus_miss) if game.versus_chance > 0 else 0
+    versus = eligible and random.randrange(100) < chance
+    if versus:
+        game.versus_miss = 0
+    elif eligible and game.versus_chance > 0:
+        game.versus_miss += 1
     game.versus_round = versus
     game.versus_index = 0
     game.versus_results = []
@@ -952,6 +960,20 @@ def set_avatar(game_id, player_id, emoji):
     Player.objects.filter(pk=player_id, game_id=game_id).update(avatar=emoji)
 
 
+def clean_phrase(text):
+    """Frase de duelo: una sola línea, sin caracteres de control, de hasta PHRASE_MAX letras."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or ""))
+    return re.sub(r"\s+", " ", text).strip()[:PHRASE_MAX]
+
+
+def set_phrase(game_id, player_id, text):
+    """Cambia la frase de duelo del jugador (la que sale en la pantalla VS)."""
+    phrase = clean_phrase(text)
+    if len(phrase) < 2:
+        raise GameError("Escribí una frase de duelo (mínimo 2 letras).")
+    Player.objects.filter(pk=player_id, game_id=game_id).update(phrase=phrase)
+
+
 # ---------- chat ----------
 
 def chat_author(game_id, player_id):
@@ -1089,6 +1111,7 @@ def snapshot(game_id, player_id):
             "golden_left": me.golden_left,
             "steals_left": me.steals_left,
             "avatar": me.avatar,
+            "phrase": me.phrase,
             "myopic_left": me.myopic_left,
             "myopic": _myopic_now(game, me),
             "myopic_by": me.myopic_by if _myopic_now(game, me) else None,
@@ -1104,6 +1127,7 @@ def snapshot(game_id, player_id):
              "is_judge": p.id == judge_id, "has_played": p.id in played_ids,
              "has_voted": p.id in voted_ids,
              "avatar": p.avatar,
+             "phrase": p.phrase,
              "in_duel": p.id in duel_ids,
              "myopic": _myopic_now(game, p),
              "hand_count": hand_counts.get(p.id, 0),

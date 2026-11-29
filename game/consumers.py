@@ -131,6 +131,12 @@ class RoomConsumer(AsyncJsonWebsocketConsumer):
                     raise GameError("Personaje inválido.")
                 await self.run(services.set_avatar, emoji)
 
+            elif action == "phrase":
+                text = content.get("text")
+                if not isinstance(text, str):
+                    raise GameError("Frase inválida.")
+                await self.run(services.set_phrase, text)
+
             elif action == "myopic":
                 target = content.get("player")
                 if type(target) is not int:

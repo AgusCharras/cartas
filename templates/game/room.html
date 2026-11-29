@@ -12,6 +12,7 @@
 
 <div id="toast" class="toast" hidden></div>
 <div id="reveal" class="reveal" role="dialog" aria-live="polite" hidden></div>
+<div id="vsintro" class="vsintro" role="dialog" aria-live="polite" hidden></div>
 <div id="confirm" class="confirmwrap" role="dialog" aria-modal="true" hidden></div>
 <div id="robbed" class="reveal robbed" role="alert" hidden></div>
 <div id="myopic" class="reveal robbed myopicalert" role="alert" hidden></div>
@@ -243,7 +244,19 @@
     return n;
   }
 
-  // Elegir otro personaje desde la sala (tocando el propio en la lista de jugadores)
+  // Frase de duelo: si alguien no escribió una, se le asigna una según su apodo
+  const DEFAULT_PHRASES = ["¡Que gane el mejor!", "Hoy no me gana nadie.", "Vengo a hacer sufrir.", "Preparate, que esto se pone picante.",
+    "Me pintó ganar.", "Más tranquilo que un domingo y igual te gano.", "Con esta mano no pierdo.", "Dejame jugar y vas a ver."];
+  const phraseOf = (p) => (p && p.phrase) || DEFAULT_PHRASES[hash(p ? p.nickname : "x") % DEFAULT_PHRASES.length];
+  function savePhrase(text) {
+    const t = (text || "").trim();
+    if (t.length < 2) return false;
+    try { localStorage.setItem("cartasPhrase", t); } catch (e) { /* sin almacenamiento */ }
+    send({ action: "phrase", text: t });
+    return true;
+  }
+
+  // Elegir otro personaje y la frase de duelo desde la sala (tocando el propio en la lista de jugadores)
   async function openAvatarPicker() {
     const mine = avatarMap.get(state.me.nickname) || null;
     const grid = node("div", undefined, "avgrid");
@@ -259,7 +272,35 @@
       grid.append(b);
       return b;
     });
-    await askConfirm({ icon: "🎭", title: "Elegí tu personaje", content: grid, ok: "Listo", cancel: "Cerrar" });
+    const wrap = node("div");
+    const field = document.createElement("input");
+    field.type = "text";
+    field.maxLength = 80;
+    field.className = "phraseedit";
+    field.placeholder = "Tu frase de duelo";
+    field.value = (state.players.find((p) => p.id === state.me.id) || {}).phrase || "";
+    wrap.append(grid, node("div", "⚔️ Tu frase de duelo", "np-sub"), field);
+    const ok = await askConfirm({ icon: "🎭", title: "Tu personaje y tu frase", content: wrap, ok: "Listo", cancel: "Cerrar" });
+    if (ok && field.value.trim() !== (state.me.phrase || "")) savePhrase(field.value);
+  }
+
+  // ---- pantalla VS: presentación de cada duelo con los personajes y sus frases ----
+  let vsShown = null, vsPending = null;
+  const duelKey = (s) => (s.state === "playing" && s.versus_round && s.versus && s.versus.duel ? s.round + ":" + s.versus.index : null);
+  function flushVsIntro() {
+    if (!vsPending || !state || !window.VersusIntro) return;
+    if (!$("reveal").hidden) return;  // espera a que se cierre la revelación en pantalla (resultado del duelo anterior, etc.)
+    const want = vsPending;
+    vsPending = null;
+    if (duelKey(state) !== want.key) return;  // ya cambió de duelo o de ronda mientras esperaba
+    const pl = (name) => {
+      const p = state.players.find((x) => x.nickname === name);
+      return { name, phrase: phraseOf(p || { nickname: name }), me: name === state.me.nickname };
+    };
+    window.VersusIntro.show({
+      box: $("vsintro"), a: pl(want.duel[0]), b: pl(want.duel[1]), index: want.index, total: want.total,
+      makeAvatar: avatarNode, seconds: 6,
+    });
   }
 
   // ---- ranking y chat como panel lateral en pantallas chicas ----
@@ -391,6 +432,7 @@
       podiumPending = false;
       showPodium(state);
     }
+    flushVsIntro();                   // si venía un duelo nuevo esperando, ahora se presenta
   }
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closePodium(); closeReveal(); }
@@ -1629,6 +1671,10 @@
     if (first) {  // el personaje elegido en la pantalla de apodo se le avisa al servidor al entrar
       const mine = window.cartasAvatarGet && window.cartasAvatarGet();
       if (mine && s.me.avatar !== mine) { avatarMap.set(s.me.nickname, mine); send({ action: "avatar", emoji: mine }); }
+      let myPhrase = "";
+      try { myPhrase = localStorage.getItem("cartasPhrase") || ""; } catch (e) { /* sin almacenamiento */ }
+      if (myPhrase && s.me.phrase !== myPhrase) send({ action: "phrase", text: myPhrase });
+      else if (!myPhrase && !s.me.phrase && s.state === "lobby") setTimeout(openAvatarPicker, 600);  // todavía no tiene frase: se la pedimos una vez
     }
     const justFinished = !first && s.state === "finished" && state.state !== "finished";
     const ingame = s.state === "playing" || s.state === "judging";
@@ -1642,6 +1688,14 @@
       decryptRound = s.round; decryptStart = performance.now();
     }
     s.me.in_duel_self = !!s.players.find((x) => x.id === s.me.id)?.in_duel;
+    {  // pantalla VS: cada vez que empieza un duelo nuevo (al recargar a mitad de un duelo no se repite)
+      const key = duelKey(s);
+      if (first) vsShown = key;
+      else if (key && key !== vsShown) {
+        vsShown = key;
+        vsPending = { key, duel: s.versus.duel, index: s.versus.index, total: s.versus.pairs.length };
+      }
+    }
     // Versus: terminó un duelo (no el último, ese llega con el resultado de la ronda): se muestra su resultado
     if (state && !first && s.versus_round && state.versus_round && s.round === state.round
         && s.versus && state.versus && s.versus.done.length > state.versus.done.length && s.black && s.black.text) {
@@ -1666,6 +1720,7 @@
       + (s.golden_double && s.golden_per_player > 0 ? " · ⭐ vale 2" : "");
 
     renderResult(s, first);
+    flushVsIntro();
     if (justFinished) {
       if ($("reveal").hidden) showPodium(s);  // terminó sin una última revelación (p. ej. se fueron jugadores)
       else podiumPending = true;              // se muestra cuando se cierre la revelación de la última ronda
@@ -1683,6 +1738,7 @@
     ws = new WebSocket(`${scheme}://${location.host}/ws/sala/{{ game.code }}/`);
 
     ws.onopen = () => {
+      try { localStorage.setItem("cartasRoom", location.pathname); } catch (e) { /* sin almacenamiento */ }
       $("status").textContent = "Conectado ✅";
       clearInterval(pingTimer);
       pingTimer = setInterval(() => send({ action: "ping" }), 20000);
@@ -1697,6 +1753,7 @@
     ws.onclose = (e) => {
       clearInterval(pingTimer);
       if (e.code === 4403 || e.code === 4404) {  // sin reconexión: ya no pertenece a la sala
+        try { localStorage.removeItem("cartasRoom"); } catch (err) { /* idem */ }
         $("status").textContent = e.code === 4404 ? "Ya no estás en esta sala" : "No pertenecés a esta sala";
         $("main").replaceChildren();
         $("players").replaceChildren();

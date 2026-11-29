@@ -74,6 +74,33 @@
   set(idx, false);
 
   form.insertBefore(box, form.firstChild);
+
+  // Frase de duelo: obligatoria. Se muestra en la pantalla VS cuando te toca un duelo.
+  var PHRASES = [
+    "¡Hoy te gano, Messi!", "Vengo a hacerte pelota.", "Me alcanza con un fernet y media carta.",
+    "Esto lo gano dormido.", "Preparate, que te voy a dejar en bolas.", "Soy más pesado que un lunes de call center.",
+    "Ni el VAR te salva.", "Te voy a dejar con el culo al sol.", "Pagá el flete, que te llevo puesto.",
+    "Más vueltas que la ruta 9 y no me ganás.", "¡Que se joda el que pierda!", "Llegó papá."
+  ];
+  var phrase = el("input", "np-phrase");
+  phrase.type = "text";
+  phrase.name = "phrase";
+  phrase.maxLength = 80;
+  phrase.required = true;
+  phrase.autocomplete = "off";
+  phrase.placeholder = "Tu frase de duelo (ej: " + PHRASES[0] + ")";
+  try { phrase.value = localStorage.getItem("cartasPhrase") || ""; } catch (e) { /* sin almacenamiento */ }
+  var prow = el("div", "np-phrase-row");
+  var dice = el("button", "np-shuffle np-dice", "🎲"); dice.type = "button"; dice.title = "Frase al azar";
+  dice.onclick = function () { phrase.value = PHRASES[Math.floor(Math.random() * PHRASES.length)]; phrase.focus(); };
+  prow.append(phrase, dice);
+  var plabel = el("div", "np-sub", "⚔️ Tu frase de duelo");
+  var anchor = inp.closest("p, div") && inp.closest("p, div") !== form ? inp.closest("p, div") : inp;
+  anchor.insertAdjacentElement("afterend", prow);
+  prow.insertAdjacentElement("beforebegin", plabel);
+  form.addEventListener("submit", function () {
+    try { localStorage.setItem("cartasPhrase", phrase.value.trim()); } catch (e) { /* idem */ }
+  });
   inp.placeholder = inp.placeholder || "Tu apodo";
   inp.setAttribute("autocomplete", "off");
   form.addEventListener("submit", function () { window.cartasAvatarSet(A[idx]); });

@@ -49,6 +49,7 @@ class Game(models.Model):
     versus_pairs = models.JSONField(default=list, blank=True)    # [[id_a, id_b], ...] en orden de duelo
     versus_index = models.PositiveSmallIntegerField(default=0)   # duelo que se está votando
     versus_results = models.JSONField(default=list, blank=True)  # duelos ya resueltos de esta ronda
+    versus_miss = models.PositiveSmallIntegerField(default=0)    # rondas elegibles seguidas sin duelo (sube la probabilidad)
     # Rondas con juez: jugadas (por su token opaco) que el juez ya dio vuelta; el resto sigue boca abajo
     revealed = models.JSONField(default=list, blank=True)
     vote_round = models.BooleanField(default=False)  # la ronda actual se decide votando (no hay juez)
@@ -80,6 +81,7 @@ class Player(models.Model):
     locked_at = models.DateTimeField(null=True, blank=True)
     robbed_round = models.PositiveSmallIntegerField(default=0)  # ronda en la que le robaron (solo 1 robo por ronda)
     avatar = models.CharField(max_length=8, blank=True)         # personaje (emoji) que eligió; vacío = uno automático
+    phrase = models.CharField(max_length=80, blank=True)        # frase de duelo (se muestra en la pantalla VS)
     myopic_left = models.PositiveSmallIntegerField(default=0)   # veces que todavía puede dejar miope a alguien
     myopic_round = models.PositiveSmallIntegerField(default=0)  # ronda en la que lo dejaron miope (0 = ninguna)
     myopic_by = models.CharField(max_length=24, blank=True)     # quién lo dejó miope

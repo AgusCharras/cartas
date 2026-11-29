@@ -5,8 +5,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Cartas Arg{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'css/game.css' %}?v=31">
+  <link rel="stylesheet" href="{% static 'css/game.css' %}?v=32">
   <script src="{% static 'js/avatars.js' %}?v=1"></script>
+  <script src="{% static 'js/vsintro.js' %}?v=1"></script>
 </head>
 <body>
   <div class="wrap {% block wrapclass %}{% endblock %}">
@@ -22,7 +23,7 @@
     {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
     {% block content %}{% endblock %}
   </div>
-  <script src="{% static 'js/namepicker.js' %}?v=2"></script>
+  <script src="{% static 'js/namepicker.js' %}?v=3"></script>
   <script>
     /* «Volver a la sala»: la sala abierta se recuerda en este navegador (la sala la borra al salir o si ya no existe) */
     (function () {
