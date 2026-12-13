@@ -7,6 +7,7 @@
     <div>
       <a class="btn" href="{% url 'decks:new' %}">+ Crear mazo</a>
       <a class="btn ghost" href="{% url 'decks:import' %}">Importar JSON</a>
+      <a class="btn ghost" href="{% url 'decks:generate' %}">✨ Generar mazo</a>
       <a class="btn ghost" href="{% url 'decks:recovery' %}">🔑 Usar en otro dispositivo</a>
     </div>
   </div>
@@ -18,7 +19,7 @@
         <div class="deckshuffle" data-cards="{{ d.preview_id }}" title="Tocá para ver la siguiente carta"></div>
         {{ d.preview|json_script:d.preview_id }}
         <div class="tilebody">
-          <h3>{{ d.name }}{% if d.is_shared %} <span class="tag">compartido</span>{% endif %}</h3>
+          <h3>{{ d.name }}{% if d.is_shared %} <span class="tag">compartido</span>{% endif %}{% if d.is_template %} <span class="tag">plantilla</span>{% endif %}</h3>
           {% if d.description %}<p class="tiledesc">{{ d.description }}</p>{% endif %}
           <div class="counts">
             <span class="count k">{{ d.blacks }} negra{{ d.blacks|pluralize }}</span>
@@ -26,6 +27,7 @@
           </div>
           <div class="tileactions">
             <a class="btn" href="{% url 'decks:edit' d.pk %}">Editar</a>
+            {% if d.is_template %}<a class="btn" href="{% url 'decks:generate' %}?deck={{ d.pk }}">✨ Generar</a>{% endif %}
             <a class="btn ghost" href="{% url 'decks:export' d.pk %}">Exportar JSON</a>
           </div>
         </div>

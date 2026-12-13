@@ -11,4 +11,5 @@ urlpatterns = [
     path("<int:pk>/", views.deck_edit, name="edit"),
     path("<int:pk>/exportar/", views.deck_export, name="export"),
     path("<int:pk>/borrar/", views.deck_delete, name="delete"),
+    path("generar/", views.deck_generate, name="generate"),
 ]

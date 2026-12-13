@@ -1123,3 +1123,16 @@ form.namecard button:not([type=button]) { border-radius: 999px; padding: .8rem 2
 form.namecard .np-phrase-row input { width: min(100%, 360px); text-align: center; }
 .np-dice { position: static; flex: none; }
 .phraseedit { width: 100%; margin-top: .8rem; text-align: center; }
+
+/* Generador de mazos */
+.gen + .gen { margin-top: 1rem; }
+.genform { display: flex; flex-direction: column; gap: .35rem; }
+.genlabel { margin-top: .8rem; font-weight: 800; }
+.genform textarea { width: 100%; resize: vertical; }
+.genform select, .genform input { width: 100%; }
+.genbtns { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
+.genprev { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; align-items: start; }
+.gp { padding: .7rem .8rem; border-radius: 12px; margin-bottom: .6rem; font-weight: 700; line-height: 1.25; }
+.gp.b { background: #111; color: #fff; border: 1px solid rgba(255, 255, 255, .25); }
+.gp.w { background: #f4f4f2; color: #111; }
+@media (max-width: 640px) { .genprev { grid-template-columns: 1fr; } }

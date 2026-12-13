@@ -127,6 +127,8 @@ def start_game(game_id, player_id):
         raise GameError(f"Se necesitan al menos {MIN_PLAYERS} jugadores.")
 
     cards = list(Card.objects.filter(deck__in=game.decks.all()))
+    if any(_is_template_text(c.text) for c in cards):  # un mazo se editó y quedó con {nombre} sin generar
+        raise GameError(TEMPLATE_DECK_MSG)
     whites = sum(1 for c in cards if c.kind == Card.WHITE)
     blacks = sum(1 for c in cards if c.kind == Card.BLACK)
     if not blacks:
@@ -912,6 +914,14 @@ def update_settings(game_id, player_id, values):
 
 # ---------- mazos de la sala (solo en el lobby) ----------
 
+TEMPLATE_DECK_MSG = ("Ese mazo es una plantilla con {nombre}. Generá un mazo con los nombres de tu grupo "
+                     "(Mis mazos → Generar mazo) y usá ese.")
+
+
+def _is_template_text(text):
+    return "{nombre}" in text or "{otro}" in text
+
+
 def _can_use_deck(deck, token, by_code):
     if deck.is_public:
         return True
@@ -934,6 +944,8 @@ def add_deck(game_id, player_id, deck_id, code, token):
     # Mismo mensaje si no existe o no tenés permiso: no revela mazos privados
     if deck is None or not _can_use_deck(deck, token, by_code=deck_id is None):
         raise GameError("No encontré ese mazo. Revisá el código.")
+    if deck.cards.filter(Q(text__contains="{nombre}") | Q(text__contains="{otro}")).exists():
+        raise GameError(TEMPLATE_DECK_MSG)
     if game.decks.filter(pk=deck.pk).exists():
         raise GameError("Ese mazo ya está en la sala.")
     if game.decks.count() >= MAX_DECKS_PER_GAME:

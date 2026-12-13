@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card gen">
+  <div class="room-head">
+    <h2>✨ Generar mazo</h2>
+    <a class="btn ghost" href="{% url 'decks:list' %}">← Mis mazos</a>
+  </div>
+  <p class="muted">Elegí una plantilla y cargá los nombres de tu grupo: las cartas con <code>{nombre}</code> se completan con ellos
+    y te queda un mazo nuevo, listo para usar en una sala.</p>
+
+  {% for e in errors %}<p class="error">{{ e }}</p>{% endfor %}
+
+  <form method="post" class="genform">{% csrf_token %}
+    <label class="genlabel" for="g-source">1. Plantilla</label>
+    <select id="g-source" name="source">
+      {% for s in sources %}
+        <option value="{{ s.key }}" {% if s.key == values.source %}selected{% endif %}>{{ s.label }}</option>
+      {% endfor %}
+    </select>
+    {% for s in sources %}
+      <p class="muted gensrc" data-key="{{ s.key }}" {% if s.key != values.source %}hidden{% endif %}>
+        {{ s.stats.black }} negras y {{ s.stats.white }} blancas · {{ s.stats.tb }} negras y {{ s.stats.tw }} blancas llevan nombres.
+        {% if s.description %}<br>{{ s.description }}{% endif %}
+      </p>
+    {% endfor %}
+
+    <label class="genlabel" for="g-names">2. Nombres <span class="muted" id="g-count"></span></label>
+    <textarea id="g-names" name="names" rows="7" maxlength="1200" placeholder="Un nombre por línea&#10;Sofi (a)&#10;Lolo&#10;Nahuel">{{ values.names }}</textarea>
+    <p class="muted">Máximo {{ max_names }}. Agregá <b>(a)</b> a los nombres femeninos (ej: <i>Sofi (a)</i>) para que las cartas concuerden: «bañad<b>a</b> en leche».</p>
+
+    <label class="genlabel" for="g-per">3. Cuántas cartas</label>
+    <select id="g-per" name="per">
+      {% for k, label in per_choices %}<option value="{{ k }}" {% if k == values.per %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+
+    <label class="genlabel" for="g-name">4. Nombre del mazo <span class="muted">(opcional)</span></label>
+    <input id="g-name" name="name" value="{{ values.name }}" maxlength="100" placeholder="Ej: Mazo de la barra">
+
+    <div class="genbtns">
+      <button name="action" value="preview" class="btn ghost">👀 Vista previa</button>
+      <button name="action" value="create" class="btn">✨ Generar mazo</button>
+    </div>
+  </form>
+</div>
+
+{% if preview %}
+<div class="card gen">
+  <h3>Así quedaría</h3>
+  <p class="muted">{{ preview.total_black }} negras y {{ preview.total_white }} blancas en total ·
+    {{ preview.people|length }} nombre{{ preview.people|length|pluralize }}. Estas son algunas al azar:</p>
+  {% for n in preview.notes %}<p class="error">{{ n }}</p>{% endfor %}
+  <div class="genprev">
+    <div>{% for t in preview.black %}<div class="gp b">{{ t }}</div>{% endfor %}</div>
+    <div>{% for t in preview.white %}<div class="gp w">{{ t }}</div>{% endfor %}</div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card gen">
+  <h3>Armar tu propia plantilla</h3>
+  <p class="muted">En el editor de un mazo escribí las cartas con estos códigos y después usá «Generar mazo»:</p>
+  <ul class="muted">
+    <li><code>{nombre}</code> → un nombre de la lista. Ej: <i>La rodilla de {nombre}</i></li>
+    <li><code>{otro}</code> → otro nombre distinto en la misma carta. Ej: <i>{nombre} y {otro} en el telo</i></li>
+    <li><code>{o/a}</code> → concordancia. Ej: <i>{nombre} bañad{o/a} en leche</i>. Sirve con cualquier par: <code>{lo/la}</code>, <code>{el/la}</code>, <code>{todo/toda}</code></li>
+  </ul>
+  <p class="muted">Un mazo con <code>{nombre}</code> sin generar no se puede usar en una sala.</p>
+</div>
+
+<script>
+(function () {
+  var ta = document.getElementById("g-names"), count = document.getElementById("g-count"), sel = document.getElementById("g-source");
+  function upd() {
+    var n = ta.value.split(/[\n,;]+/).map(function (x) { return x.trim(); }).filter(Boolean).length;
+    count.textContent = n ? "(" + n + ")" : "";
+  }
+  ta.addEventListener("input", upd); upd();
+  sel.addEventListener("change", function () {
+    document.querySelectorAll(".gensrc").forEach(function (p) { p.hidden = p.dataset.key !== sel.value; });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,4 +1,6 @@
 import json
+import random
+import re
 
 from django import forms
 from django.contrib import messages
@@ -11,12 +13,14 @@ from django.views.decorators.http import require_POST
 
 from config.ratelimit import rate_limit
 from game.models import Game
+from . import generator
 from .editor import build_cards
 from .importer import DeckImportError, import_deck
 from .models import Card, Deck
 from .ownership import adopt_token, code_to_token, get_token, my_decks, token_to_code
 
 MAX_DECKS_PER_USER = 20
+TEMPLATE_Q = Q(text__contains="{nombre}") | Q(text__contains="{otro}")
 PREVIEW_BLACKS = 6    # cartas negras que se muestran en la vista previa de cada mazo
 PREVIEW_WHITES = 12   # y blancas
 
@@ -41,7 +45,9 @@ def deck_list(request):
         blacks=Count("cards", filter=Q(cards__kind=Card.BLACK)),
     ).order_by("-created_at")
     decks = list(decks)
-    for d in decks:  # unas cartas al azar para la vista previa "barajando" (pocas, para no cargar la página)
+    for d in decks:
+        d.is_template = d.cards.filter(TEMPLATE_Q).exists()  # tiene {nombre}/{otro}: se usa en "Generar mazo"
+  # unas cartas al azar para la vista previa "barajando" (pocas, para no cargar la página)
         sample = [{"kind": "black", "text": c.text, "pick": c.pick}
                   for c in d.cards.filter(kind=Card.BLACK).order_by("?")[:PREVIEW_BLACKS]]
         sample += [{"kind": "white", "text": c.text, "pick": 1}
@@ -206,3 +212,99 @@ def recovery(request):
             return redirect("decks:list")
     token = get_token(request, create=True)
     return render(request, "decks/recovery.html", {"code": token_to_code(token), "error": error})
+
+
+# ---------- generador de mazos (plantilla + lista de nombres) ----------
+
+def _generator_sources(request):
+    """Plantillas disponibles: las que vienen con la app y los mazos propios que tengan {nombre}/{otro}."""
+    out = []
+    for t in generator.builtin_templates():
+        out.append({"key": "builtin:" + t["slug"], "label": t["name"], "description": t["description"],
+                    "stats": generator.template_stats(t["black"], t["white"])})
+    mine = my_decks(request).filter(Q(cards__text__contains="{nombre}") | Q(cards__text__contains="{otro}"))
+    for d in mine.distinct().order_by("-created_at"):
+        blacks, whites = d.cards.filter(kind=Card.BLACK), d.cards.filter(kind=Card.WHITE)
+        out.append({"key": f"deck:{d.pk}", "label": f"{d.name} (mi plantilla)", "description": d.description,
+                    "stats": {"black": blacks.count(), "white": whites.count(),
+                              "tb": blacks.filter(TEMPLATE_Q).count(), "tw": whites.filter(TEMPLATE_Q).count()}})
+    return out
+
+
+def _load_source(request, key):
+    """(nombre, negras, blancas) de la plantilla elegida, o None."""
+    kind, _, ident = str(key).partition(":")
+    if kind == "builtin":
+        t = generator.load_builtin(ident)
+        return (t["name"], t["black"], t["white"]) if t else None
+    if kind == "deck" and ident.isdigit():
+        deck = my_decks(request).filter(pk=int(ident)).first()
+        if deck is None:
+            return None
+        return (deck.name,
+                list(deck.cards.filter(kind=Card.BLACK).order_by("id").values_list("text", flat=True)),
+                list(deck.cards.filter(kind=Card.WHITE).order_by("id").values_list("text", flat=True)))
+    return None
+
+
+@rate_limit("deck_generate", limit=30, window=3600)
+def deck_generate(request):
+    sources = _generator_sources(request)
+    keys = [s["key"] for s in sources]
+    values = {"source": request.GET.get("source") or (f"deck:{request.GET['deck']}" if request.GET.get("deck", "").isdigit() else ""),
+              "name": "", "names": "", "per": "1"}
+    if values["source"] not in keys:
+        values["source"] = keys[0] if keys else ""
+    errors, preview = [], None
+
+    if request.method == "POST":
+        values = {"source": request.POST.get("source", ""), "name": request.POST.get("name", "").strip(),
+                  "names": request.POST.get("names", ""), "per": request.POST.get("per", "1")}
+        action = request.POST.get("action", "create")
+        src = _load_source(request, values["source"])
+        people, result = [], None
+        if src is None:
+            errors.append("Elegí una plantilla.")
+        try:
+            people = generator.parse_names(values["names"])
+        except generator.GeneratorError as e:
+            errors.append(str(e))
+        if src is not None and people and not errors:
+            try:
+                result = generator.generate(src[1], src[2], people, values["per"])
+            except generator.GeneratorError as e:
+                errors.append(str(e))
+        if result is not None and not errors:
+            if action == "preview":
+                preview = {
+                    "black": random.sample(result["gen_black"], min(4, len(result["gen_black"]))),
+                    "white": random.sample(result["gen_white"], min(8, len(result["gen_white"]))),
+                    "total_black": len(result["black"]), "total_white": len(result["white"]),
+                    "notes": result["notes"], "people": people,
+                }
+            else:
+                deck_name = values["name"] or re.sub(r"\s*\(plantilla\)\s*$", "", src[0], flags=re.I)
+                if not 2 <= len(deck_name) <= 100:
+                    errors.append("El nombre del mazo debe tener entre 2 y 100 caracteres.")
+                elif my_decks(request).count() >= MAX_DECKS_PER_USER:
+                    errors.append(f"Llegaste al máximo de {MAX_DECKS_PER_USER} mazos. Borrá alguno.")
+                else:
+                    payload = {"name": deck_name,
+                               "description": f"Generado desde «{src[0]}» con {len(people)} nombre{'s' if len(people) != 1 else ''}.",
+                               "black": result["black"], "white": result["white"]}
+                    try:
+                        deck = import_deck(json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                           uploader_token=get_token(request, create=True))
+                    except DeckImportError as e:
+                        errors.append(str(e))
+                    else:
+                        msg = f"Mazo «{deck.name}» generado: {len(result['black'])} negras y {len(result['white'])} blancas."
+                        if result["notes"]:
+                            msg += " " + " ".join(result["notes"])
+                        messages.success(request, msg)
+                        return redirect("decks:list")
+
+    return render(request, "decks/generate.html", {
+        "sources": sources, "values": values, "errors": errors, "preview": preview,
+        "per_choices": generator.PER_CHOICES.items(), "max_names": generator.MAX_NAMES,
+    })

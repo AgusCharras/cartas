@@ -30,6 +30,8 @@
   <p class="muted">Una carta por línea. En las negras usá <code>_</code> para el hueco:
     con 2 o 3 huecos la carta pide 2 o 3 respuestas. Las repetidas se omiten.
     A la derecha ves cómo va quedando cada carta.</p>
+  <p class="muted">💡 ¿Cartas con nombres de tu grupo? Escribí <code>{nombre}</code> (y <code>{otro}</code>, <code>{o/a}</code>) y después
+    usá <a href="{% url 'decks:generate' %}?deck={{ deck.pk }}">Generar mazo</a>: se completan con los nombres que cargues.</p>
   <form method="post">{% csrf_token %}
     <input type="hidden" name="action" value="add_cards">
 
